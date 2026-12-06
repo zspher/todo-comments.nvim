@@ -228,37 +228,35 @@ function M.highlight(buf, first, last, _event)
       start = start - 1
       finish = finish - 1
 
-      local hl_fg = "TodoFg" .. kw
-      local hl_bg = "TodoBg" .. kw
+      local groups = {
+        fg = "TodoFg" .. kw,
+        wide_fg = "TodoFg" .. kw,
+        bg = "TodoBg" .. kw,
+        wide = "TodoBg" .. kw,
+        wide_bg = "TodoBg" .. kw,
+      }
 
       local hl = Config.options.highlight
 
+      local function add_style(style, from, to)
+        local group = groups[style]
+        if group then
+          add_highlight(buf, Config.ns, group, lnum, from, to)
+        end
+      end
+
       if not is_multiline then
-        -- before highlights
-        if hl.before == "fg" then
-          add_highlight(buf, Config.ns, hl_fg, lnum, 0, start)
-        elseif hl.before == "bg" then
-          add_highlight(buf, Config.ns, hl_bg, lnum, 0, start)
-        end
+        add_style(hl.before, 0, start)
 
-        -- tag highlights
-        if hl.keyword == "wide" or hl.keyword == "wide_bg" then
-          add_highlight(buf, Config.ns, hl_bg, lnum, math.max(start - 1, 0), finish + 1)
-        elseif hl.keyword == "wide_fg" then
-          add_highlight(buf, Config.ns, hl_fg, lnum, math.max(start - 1, 0), finish + 1)
-        elseif hl.keyword == "bg" then
-          add_highlight(buf, Config.ns, hl_bg, lnum, start, finish)
-        elseif hl.keyword == "fg" then
-          add_highlight(buf, Config.ns, hl_fg, lnum, start, finish)
+        local from, to = start, finish
+        if hl.keyword:match("^wide") then
+          from = math.max(from - 1, 0)
+          to = to + 1
         end
+        add_style(hl.keyword, from, to)
       end
 
-      -- after highlights
-      if hl.after == "fg" then
-        add_highlight(buf, Config.ns, hl_fg, lnum, finish, #line)
-      elseif hl.after == "bg" then
-        add_highlight(buf, Config.ns, hl_bg, lnum, finish, #line)
-      end
+      add_style(hl.after, finish, #line)
 
       if not is_multiline then
         -- signs
