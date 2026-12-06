@@ -305,6 +305,70 @@ function M.is_quickfix(buf)
   return vim.bo[buf].buftype == "quickfix"
 end
 
+local function highlight_current_qf(win, buf)
+  if not M.is_quickfix(buf) or not M.is_valid_buf(buf) then
+    return false
+  end
+
+  local hl = Config.options.highlight
+  if hl.keyword ~= "bg" and hl.keyword ~= "wide" and hl.keyword ~= "wide_bg" then
+    return false
+  end
+
+  local qf_hl_name = "QuickFixLine"
+  for mapping in vim.wo[win].winhighlight:gmatch("[^,]+") do
+    local from, to = mapping:match("^(.-):(.+)$")
+    if from == "QuickFixLine" then
+      qf_hl_name = to
+      break
+    end
+  end
+  local qf_hl = vim.api.nvim_get_hl(0, { name = qf_hl_name, link = false })
+  -- Keep the original keyword style when the selection has no background.
+  if not qf_hl.bg and not qf_hl.ctermbg then
+    return false
+  end
+
+  local idx
+  if vim.fn.win_gettype(win) == "loclist" then
+    idx = vim.fn.getloclist(win, { idx = 0 }).idx
+  else
+    idx = vim.fn.getqflist({ idx = 0 }).idx
+  end
+
+  local line = idx > 0 and vim.api.nvim_buf_get_lines(buf, idx - 1, idx, false)[1]
+  if not line then
+    return false
+  end
+
+  local start, finish, kw = M.match(line)
+  if not start then
+    return false
+  end
+
+  kw = Config.keywords[kw] or kw
+  if not Config.options.keywords[kw] then
+    return false
+  end
+
+  local from = start - 1
+  local to = finish - 1
+  if hl.keyword ~= "bg" then
+    from = math.max(from - 1, 0)
+    to = to + 1
+  end
+
+  -- QuickFixLine overrides the keyword background. Use the foreground style
+  -- for the active item so it matches the surrounding comment.
+  vim.api.nvim_buf_set_extmark(buf, Config.ns, idx - 1, from, {
+    end_col = to,
+    hl_group = "TodoFg" .. kw,
+    priority = 501,
+    ephemeral = true,
+  })
+  return false
+end
+
 function M.is_valid_buf(buf)
   -- Skip special buffers
   local buftype = vim.bo[buf].buftype
@@ -389,6 +453,7 @@ end
 
 function M.stop()
   M.enabled = false
+  vim.api.nvim_set_decoration_provider(Config.ns, {})
   pcall(vim.api.nvim_clear_autocmds, { group = "Todo" })
   pcall(vim.api.nvim_del_augroup_by_name, "Todo")
   M.wins = {}
@@ -408,6 +473,11 @@ function M.start()
     M.stop()
   end
   M.enabled = true
+  vim.api.nvim_set_decoration_provider(Config.ns, {
+    on_win = function(_, win, buf)
+      return highlight_current_qf(win, buf)
+    end,
+  })
   -- setup autocmds
   local group = vim.api.nvim_create_augroup("Todo", { clear = true })
   vim.api.nvim_create_autocmd({ "BufWinEnter", "WinNew" }, {
