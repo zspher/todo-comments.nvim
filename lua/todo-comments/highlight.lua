@@ -98,6 +98,20 @@ local function add_highlight(buf, ns, hl, line, from, to)
   })
 end
 
+local function resolve_keyword(kw)
+  kw = Config.keywords[kw] or kw
+  return kw, Config.options.keywords[kw]
+end
+
+local function keyword_range(start, finish, style)
+  local from, to = start - 1, finish - 1
+  if style:match("^wide") then
+    from = math.max(from - 1, 0)
+    to = to + 1
+  end
+  return from, to
+end
+
 function M.get_state(buf)
   if not M.state[buf] then
     M.state[buf] = { valid = {} }
@@ -218,15 +232,14 @@ function M.highlight(buf, first, last, _event)
       end
     end
 
+    local opts
     if kw then
-      kw = Config.keywords[kw] or kw
+      kw, opts = resolve_keyword(kw)
     end
 
-    local opts = Config.options.keywords[kw]
-
     if opts then
-      start = start - 1
-      finish = finish - 1
+      local hl = Config.options.highlight
+      local from, to = keyword_range(start, finish, hl.keyword)
 
       local groups = {
         fg = "TodoFg" .. kw,
@@ -236,29 +249,18 @@ function M.highlight(buf, first, last, _event)
         wide_bg = "TodoBg" .. kw,
       }
 
-      local hl = Config.options.highlight
-
-      local function add_style(style, from, to)
+      local function add_style(style, beg, ends)
         local group = groups[style]
         if group then
-          add_highlight(buf, Config.ns, group, lnum, from, to)
+          add_highlight(buf, Config.ns, group, lnum, beg, ends)
         end
       end
 
-      if not is_multiline then
-        add_style(hl.before, 0, start)
+      add_style(hl.after, finish - 1, #line)
 
-        local from, to = start, finish
-        if hl.keyword:match("^wide") then
-          from = math.max(from - 1, 0)
-          to = to + 1
-        end
+      if not is_multiline then
+        add_style(hl.before, 0, start - 1)
         add_style(hl.keyword, from, to)
-      end
-
-      add_style(hl.after, finish, #line)
-
-      if not is_multiline then
         -- signs
         local show_sign = Config.options.signs
         if opts.signs ~= nil then
@@ -344,17 +346,13 @@ local function highlight_current_qf(win, buf)
     return false
   end
 
-  kw = Config.keywords[kw] or kw
-  if not Config.options.keywords[kw] then
+  local opts
+  kw, opts = resolve_keyword(kw)
+  if not opts then
     return false
   end
 
-  local from = start - 1
-  local to = finish - 1
-  if hl.keyword ~= "bg" then
-    from = math.max(from - 1, 0)
-    to = to + 1
-  end
+  local from, to = keyword_range(start, finish, hl.keyword)
 
   -- QuickFixLine overrides the keyword background. Use the foreground style
   -- for the active item so it matches the surrounding comment.
